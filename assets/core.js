@@ -1,0 +1,585 @@
+/*
+ * casuconsulto.click — core simulation.
+ *
+ * pure state transitions, no dom, no storage, no network. the ui
+ * (assets/game.js) owns rendering and localstorage; tests import this
+ * file in node. time is game-seconds accumulated by tick(); the caller
+ * decides how real seconds map onto them, which is what makes absence
+ * (offline progress) and tests the same code path.
+ *
+ * the design authority is SPEC.md. section references below point at it.
+ */
+(function (root, factory) {
+  if (typeof module === 'object' && module.exports) module.exports = factory();
+  else root.CasuCore = factory();
+})(typeof self !== 'undefined' ? self : this, function () {
+  'use strict';
+
+  /* ---- tuning -------------------------------------------------------
+   * test timescale, not final pacing: oz has to be able to reach the
+   * guestbook and prestige in one sitting to judge the shape. absence
+   * still works because everything is rate-based.
+   */
+  var TUNING = {
+    ozChapterAtVisits: 10,        // requests before oz shows up with hands
+    ideaEverySec: 18,             // ideas arrive faster than attention allows
+    attentionMax: 10,
+    attentionRefillPerSec: 1 / 12,
+    makeThingAttentionCost: 3,
+    toyHealthDecayPerSec: 1 / 240, // a toy breaks in ~4 min unattended
+    guestbookManifestAfterOzSec: 150, // site acts on its own schedule (§5)
+    mediationDelaySec: 120,       // asking for help delays *noticing* (§5)
+    botEverySec: 9,               // guestbook spam accrual once it exists
+    genuineEverySec: 75,
+    logCap: 200,
+    pileCap: 60
+  };
+
+  var IDEA_TITLES = [
+    'a page that glitches its own screenshot',
+    'a player for songs that do not exist yet',
+    'a word explorer with too many edges',
+    'a bouncer that remembers the room',
+    'a queue that wakes the agent',
+    'a hub of every subdomain, collapsing by default',
+    'a lyric video that types itself',
+    'a guestbook, obviously', // foreshadowing is a load-bearing structure
+    'a digest that reads the whole internet politely',
+    'a toy that destroys any website, lovingly',
+    'a notepad that is alive',
+    'a radio made of other people\'s afternoons'
+  ];
+
+  var TOY_NAMES = [
+    'glitcher', 'player', 'wordspace', 'bouncer', 'wake queue', 'hub',
+    'lyric typer', 'digest', 'destroyer', 'notepad', 'radio', 'guest box'
+  ];
+
+  var PATHS_404 = [
+    '/guestbook', '/about', '/songs', '/words', '/chat', '/radio',
+    '/the-thing-you-mentioned', '/home', '/sign', '/who-are-you'
+  ];
+
+  var BOT_TEXTS = [
+    'great site!! visit my page for free prizes',
+    'nice homepage. i also have a homepage',
+    'check out my webring, we have 400 members',
+    'your site has been selected for an award',
+    'buy followers cheap cheap cheap',
+    'cool page. sign mine back?',
+    'under construction forever, respect',
+    'this guestbook is unmoderated and i am thriving'
+  ];
+
+  var GENUINE_TEXTS = [
+    ['a stranger', 'found this from a webring. the blank page stayed with me.'],
+    ['m.', 'you made a thing and it broke while i was looking at it. 10/10'],
+    ['a crawler', 'indexing. nothing here yet. coming back later.'],
+    ['someone from the orbit', 'is this the site that proposes its own pages now'],
+    ['a night owl', 'it is 3am and this guestbook appeared by itself, right?']
+  ];
+
+  /* the entry that doesn't fit (§5, §10). its timestamp predates the
+   * guestbook. nobody explains this. the glyph ◌ recurs in a few bot
+   * entries, which is either camouflage or coincidence, and the game
+   * is not telling. signature form is parked by oz; this is a specimen,
+   * not a solution. */
+  var ODD_ENTRY = {
+    author: '—',
+    text: '◌ you will want a place for people to sign. so i signed first.'
+  };
+
+  var MECHANIC_POOL = [
+    'queue', 'glitch', 'naming', 'wake', 'chat', 'radio', 'digest',
+    'destroy', 'notepad', 'guestbook'
+  ];
+  var WANT_POOL = [
+    'to be signed', 'to be listened to', 'to remember visitors',
+    'to break beautifully', 'to name its rooms', 'to wake others',
+    'to host strangers', 'to propose installments'
+  ];
+  var PRIMITIVE_POOL = ['◌', '⌁', '∴', '∿', '⌖', '⊹', '⟡', '◍'];
+
+  /* ---- rng: mulberry32, state lives in the save so a run is
+   * reproducible and absence doesn't reroll history. */
+  function rngNext(state) {
+    state.rng = (state.rng + 0x6d2b79f5) >>> 0;
+    var t = state.rng;
+    t = Math.imul(t ^ (t >>> 15), t | 1);
+    t ^= t + Math.imul(t ^ (t >>> 7), t | 61);
+    return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+  }
+  function pick(state, arr) { return arr[Math.floor(rngNext(state) * arr.length)]; }
+
+  function newState(seed) {
+    return {
+      version: 1,
+      seed: seed >>> 0,
+      rng: seed >>> 0,
+      t: 0,                       // game-seconds since this site woke blank
+      phase: 'blank',             // blank -> oz -> (guestbook noticed)
+      visits: { requests: 0, notFound: 0, stays: 0 },
+      visitAcc: 0, ideaAcc: 0,
+      log: [],                    // {t, text} newest last
+      pile: [],                   // notifications {id,t,kind,text}
+      nextId: 1,
+      ideas: [],                  // {id,title,t}
+      attention: TUNING.attentionMax,
+      toys: [],                   // {id,name,health,visits,debt,t}
+      ozChapterAt: null,
+      help: null,                 // null | 'asked' | 'waited'
+      tacitusAt: null,
+      guestbook: {
+        manifestedAt: null, noticedAt: null, decision: null,
+        entries: [], nextEntryAt: null, oddPlanted: false
+      },
+      notepad: [],                // pinned entries {entryId,author,text,t}
+      prestigeCount: 0,
+      child: null,                // applied child design, see §9
+      influence: 0,               // none on first prestige, by design
+      stats: {
+        made: 0, broken: 0, askedForHelp: false, excavated: 0,
+        pinnedOdd: false, removedGuestbook: false, signedOwn: 0
+      }
+    };
+  }
+
+  function log(state, text) {
+    state.log.push({ t: Math.floor(state.t), text: text });
+    if (state.log.length > TUNING.logCap) state.log.splice(0, state.log.length - TUNING.logCap);
+  }
+  function notify(state, kind, text) {
+    state.pile.push({ id: state.nextId++, t: Math.floor(state.t), kind: kind, text: text });
+    if (state.pile.length > TUNING.pileCap) state.pile.splice(0, state.pile.length - TUNING.pileCap);
+  }
+
+  function maintenanceDebt(state) {
+    return state.toys.reduce(function (s, toy) { return s + toy.debt; }, 0);
+  }
+
+  /* ---- guestbook entries -------------------------------------------
+   * entries accrue from manifestation, not from noticing. that gap is
+   * the whole mechanic: the guestbook's state when found is the
+   * player's attention history made visible (§5). asking for help
+   * doesn't slow the site down, it slows the noticing down, so the
+   * pile is older and spammier. strata: early bots are crude, later
+   * bots have learned the glyph. archaeology rewards reading strata.
+   */
+  function accrueEntries(state, untilT) {
+    var gb = state.guestbook;
+    if (gb.manifestedAt === null || gb.decision === 'removed') return;
+    if (gb.nextEntryAt === null) gb.nextEntryAt = gb.manifestedAt + 4;
+    while (gb.nextEntryAt <= untilT) {
+      var at = gb.nextEntryAt;
+      var age = at - gb.manifestedAt;
+      var genuine = rngNext(state) < TUNING.botEverySec / TUNING.genuineEverySec;
+      if (genuine) {
+        var g = pick(state, GENUINE_TEXTS);
+        gb.entries.push({ id: state.nextId++, t: Math.floor(at), author: g[0], text: g[1], kind: 'genuine' });
+      } else {
+        var text = pick(state, BOT_TEXTS);
+        if (age > 90 && rngNext(state) < 0.35) text = '◌ ' + text; // later stratum
+        gb.entries.push({ id: state.nextId++, t: Math.floor(at), author: 'bot_' + Math.floor(rngNext(state) * 900 + 100), text: text, kind: 'bot' });
+      }
+      gb.nextEntryAt = at + TUNING.botEverySec * (0.5 + rngNext(state));
+    }
+    if (!gb.oddPlanted && untilT >= gb.manifestedAt + 30) {
+      gb.oddPlanted = true;
+      gb.entries.push({
+        id: state.nextId++, t: Math.floor(gb.manifestedAt - 86400),
+        author: ODD_ENTRY.author, text: ODD_ENTRY.text, kind: 'odd'
+      });
+      gb.entries.sort(function (a, b) { return a.t - b.t; });
+    }
+  }
+
+  /* ---- the tick ------------------------------------------------------
+   * advances the site dt game-seconds. returns event strings for the
+   * return summary / ui toasts. absence is never punished: rates just
+   * run, logs cap, nothing decays past broken.
+   */
+  function tick(state, dt) {
+    var events = [];
+    if (dt <= 0) return events;
+    var target = state.t + dt;
+
+    while (state.t < target) {
+      var step = Math.min(1, target - state.t);
+      state.t += step;
+
+      // visits: the blank site's clear idle output (§4)
+      state.visitAcc += step * (0.25 + state.toys.length * 0.12);
+      while (state.visitAcc >= 1) {
+        state.visitAcc -= 1;
+        state.visits.requests++;
+        var r = rngNext(state);
+        if (r < 0.3) {
+          state.visits.notFound++;
+          if (state.visits.notFound <= 3 || rngNext(state) < 0.1) {
+            log(state, '404 ' + pick(state, PATHS_404) + ' — someone asked for a page that does not exist yet');
+          }
+        } else if (r < 0.45) {
+          state.visits.stays++;
+          if (state.visits.stays <= 2) log(state, 'someone stayed on the blank page for a while');
+        }
+        if (state.toys.length) {
+          var toy = pick(state, state.toys);
+          toy.visits++;
+        }
+      }
+
+      // oz chapter opens: hands arrive (§3)
+      if (state.phase === 'blank' && state.visits.requests >= TUNING.ozChapterAtVisits) {
+        state.phase = 'oz';
+        state.ozChapterAt = state.t;
+        log(state, 'oz arrived. he has hands and taste and a notification pile.');
+        notify(state, 'chapter', 'oz is here. ideas will arrive in this pile, faster than attention allows.');
+        events.push('oz chapter opened');
+      }
+
+      if (state.phase !== 'blank') {
+        state.attention = Math.min(TUNING.attentionMax,
+          state.attention + TUNING.attentionRefillPerSec * step);
+        state.ideaAcc += step;
+        while (state.ideaAcc >= TUNING.ideaEverySec) {
+          state.ideaAcc -= TUNING.ideaEverySec;
+          var title = pick(state, IDEA_TITLES);
+          state.ideas.push({ id: state.nextId++, title: title, t: Math.floor(state.t) });
+          notify(state, 'idea', 'idea: ' + title);
+        }
+      }
+
+      // toys slowly break; debt is the ledger tacitus inherits (§4)
+      state.toys.forEach(function (toy) {
+        if (toy.health > 0) {
+          toy.health = Math.max(0, toy.health - TUNING.toyHealthDecayPerSec * step * 100);
+          if (toy.health === 0) {
+            state.stats.broken++;
+            log(state, toy.name + ' broke in front of a visitor. maintenance debt: ' + maintenanceDebt(state));
+            notify(state, 'break', toy.name + ' is broken. it still gets visits.');
+          }
+        }
+      });
+
+      // the site acts on its own schedule (§5)
+      var gb = state.guestbook;
+      if (state.ozChapterAt !== null && gb.manifestedAt === null &&
+          state.t >= state.ozChapterAt + TUNING.guestbookManifestAfterOzSec) {
+        gb.manifestedAt = state.t;
+        if (state.help === 'asked') {
+          // tacitus mediates: anomaly summarized away, noticing delayed
+          notify(state, 'tacitus', 'tacitus: minor anomaly in the logs, handled. nothing to see.');
+        } else {
+          gb.noticedAt = state.t;
+          if (state.help === null) state.help = 'waited';
+          log(state, 'a guestbook appeared. nobody installed it.');
+          notify(state, 'site', 'a guestbook manifested. authorized digital graffiti, pending owner opt-in.');
+          events.push('the site manifested a guestbook');
+        }
+      }
+      if (gb.manifestedAt !== null && gb.noticedAt === null &&
+          state.t >= gb.manifestedAt + TUNING.mediationDelaySec) {
+        gb.noticedAt = state.t;
+        log(state, 'there is a guestbook. it has been here a while. tacitus had summarized it away.');
+        notify(state, 'site', 'a guestbook manifested some time ago. it is not empty anymore.');
+        events.push('guestbook noticed, late');
+      }
+      accrueEntries(state, state.t);
+    }
+    return events;
+  }
+
+  /* ---- player actions ------------------------------------------------ */
+  function makeThing(state) {
+    if (state.phase === 'blank') return { ok: false, reason: 'no hands yet. the site is blank and idling.' };
+    if (!state.ideas.length) return { ok: false, reason: 'no ideas in the pile right now.' };
+    if (state.attention < TUNING.makeThingAttentionCost) {
+      return { ok: false, reason: 'not enough attention. it refills slowly; that is the cap on bursts.' };
+    }
+    var idea = state.ideas.shift();
+    state.attention -= TUNING.makeThingAttentionCost;
+    var name = TOY_NAMES[state.stats.made % TOY_NAMES.length];
+    var toy = {
+      id: state.nextId++, name: name, fromIdea: idea.title,
+      health: 100, visits: 0, debt: 1 + Math.floor(rngNext(state) * 3),
+      t: Math.floor(state.t)
+    };
+    state.toys.push(toy);
+    state.stats.made++;
+    log(state, 'oz made the ' + name + ' ("' + idea.title + '"). maintenance debt +' + toy.debt + '.');
+    return { ok: true, toy: toy };
+  }
+
+  function askForHelp(state) {
+    if (state.help === 'asked') return { ok: false, reason: 'tacitus is already here, mediating.' };
+    if (state.phase === 'blank') return { ok: false, reason: 'nobody to ask yet. the site is blank.' };
+    state.help = 'asked';
+    state.tacitusAt = state.t;
+    state.stats.askedForHelp = true;
+    // help is real help: broken toys get patched, debt gets managed.
+    // the cost is epistemic, not numeric (§5).
+    state.toys.forEach(function (toy) { if (toy.health === 0) toy.health = 40; });
+    log(state, 'oz asked for help. tacitus arrived and wrote a script to click.');
+    notify(state, 'tacitus', 'tacitus: i have summarized the logs. everything is handled.');
+    return { ok: true };
+  }
+
+  function decideGuestbook(state, keep) {
+    var gb = state.guestbook;
+    if (gb.noticedAt === null) return { ok: false, reason: 'no guestbook has been noticed.' };
+    if (gb.decision) return { ok: false, reason: 'already decided: ' + gb.decision + '. the site remembers.' };
+    gb.decision = keep ? 'kept' : 'removed';
+    if (keep) {
+      log(state, 'owner opted in. the guestbook stays. consent to be written on.');
+    } else {
+      state.stats.removedGuestbook = true;
+      log(state, 'the guestbook was removed. the site remembers that too.');
+      notify(state, 'site', 'the guestbook is gone. something in the logs is quieter now.');
+    }
+    return { ok: true };
+  }
+
+  function signGuestbook(state, author, text) {
+    var gb = state.guestbook;
+    if (gb.decision !== 'kept') return { ok: false, reason: 'the guestbook is not kept, so nobody can sign it.' };
+    if (!text || !text.trim()) return { ok: false, reason: 'an empty signature is just a stay.' };
+    var entry = {
+      id: state.nextId++, t: Math.floor(state.t),
+      author: (author || 'oz').slice(0, 40), text: text.trim().slice(0, 280), kind: 'genuine'
+    };
+    gb.entries.push(entry);
+    state.stats.signedOwn++;
+    return { ok: true, entry: entry };
+  }
+
+  /* archaeology (§5): sort, search, pin. method, not click-through. */
+  function searchEntries(state, query, order) {
+    var q = (query || '').toLowerCase();
+    var out = state.guestbook.entries.filter(function (e) {
+      return !q || e.text.toLowerCase().indexOf(q) >= 0 || e.author.toLowerCase().indexOf(q) >= 0;
+    });
+    out.sort(function (a, b) { return order === 'desc' ? b.t - a.t : a.t - b.t; });
+    return out;
+  }
+
+  function pinEntry(state, entryId) {
+    var entry = null;
+    state.guestbook.entries.forEach(function (e) { if (e.id === entryId) entry = e; });
+    if (!entry) return { ok: false, reason: 'no such entry.' };
+    if (state.notepad.some(function (p) { return p.entryId === entryId; })) {
+      return { ok: false, reason: 'already pinned.' };
+    }
+    state.notepad.push({ entryId: entry.id, author: entry.author, text: entry.text, t: entry.t, pinnedAt: Math.floor(state.t) });
+    state.stats.excavated++;
+    if (entry.kind === 'odd') {
+      state.stats.pinnedOdd = true;
+      notify(state, 'lore', 'pinned: an entry older than the guestbook. ◌ — a specimen, not an answer.');
+    }
+    return { ok: true };
+  }
+
+  /* ---- persistence --------------------------------------------------- */
+  function serialize(state) { return JSON.stringify(state); }
+  function deserialize(json) {
+    var s = JSON.parse(json);
+    if (!s || s.version !== 1) throw new Error('unrecognized save version');
+    return s;
+  }
+
+  /* offline progress + return summary (§2). summary is a diff of the
+   * things a burst-checker actually wants: what changed, what is
+   * waiting, one new thing if there is one. */
+  function applyAbsence(state, awaySec) {
+    var before = {
+      requests: state.visits.requests, ideas: state.ideas.length,
+      entries: state.guestbook.entries.length, broken: state.stats.broken,
+      noticed: state.guestbook.noticedAt !== null
+    };
+    var events = tick(state, Math.min(awaySec, 7 * 24 * 3600));
+    var lines = [];
+    if (awaySec >= 60) lines.push('while you were gone (' + Math.round(awaySec / 60) + ' min):');
+    var dReq = state.visits.requests - before.requests;
+    if (dReq) lines.push(dReq + ' requests, ' + state.visits.notFound + ' of them 404s so far');
+    var dIdeas = state.ideas.length - before.ideas;
+    if (dIdeas > 0) lines.push(dIdeas + ' new ideas in the pile');
+    var dEntries = state.guestbook.entries.length - before.entries;
+    if (dEntries > 0) lines.push(dEntries + ' new guestbook entries (mostly bots, probably)');
+    if (state.stats.broken > before.broken) lines.push('something broke in front of a visitor');
+    events.forEach(function (e) { lines.push(e); });
+    return lines;
+  }
+
+  /* ---- prestige: the save-file ai interface (§9) ----------------------
+   * narrow on purpose: run summary out, constrained child-design
+   * program (json) in, validated locally. bidipoqo is the first
+   * backend; the deterministic generator is the fallback so prestige
+   * never hard-blocks on the wake system. ai proposes, grammar disposes.
+   */
+  function runSummary(state) {
+    return {
+      game: 'casuconsulto.click',
+      prestigeCount: state.prestigeCount,
+      secondsLived: Math.floor(state.t),
+      visits: state.visits,
+      toysMade: state.stats.made,
+      toysBroken: state.stats.broken,
+      maintenanceDebt: maintenanceDebt(state),
+      help: state.help,
+      guestbook: {
+        decision: state.guestbook.decision,
+        entries: state.guestbook.entries.length,
+        noticedLate: state.guestbook.noticedAt !== null &&
+          state.guestbook.manifestedAt !== null &&
+          state.guestbook.noticedAt - state.guestbook.manifestedAt > 60
+      },
+      excavated: state.stats.excavated,
+      pinnedOdd: state.stats.pinnedOdd,
+      ideasWaiting: state.ideas.length,
+      notepadPins: state.notepad.length
+    };
+  }
+
+  var DESIGN_BUDGET = 6; // wants + primitives + grammar layer, total
+
+  function validateDesign(design, state) {
+    var errors = [];
+    if (!design || typeof design !== 'object') return { ok: false, errors: ['design is not an object'] };
+    if (design.version !== 1) errors.push('version must be 1');
+    if (typeof design.childName !== 'string' || !design.childName.trim() || design.childName.length > 60) {
+      errors.push('childName must be a short string');
+    }
+    if (!Array.isArray(design.wants) || design.wants.length < 1 || design.wants.length > 3) {
+      errors.push('wants must be 1-3 entries');
+    } else {
+      design.wants.forEach(function (w) {
+        if (WANT_POOL.indexOf(w) < 0) errors.push('unknown want: ' + JSON.stringify(w));
+      });
+    }
+    if (MECHANIC_POOL.indexOf(design.mechanicAdded) < 0) errors.push('mechanicAdded not in pool');
+    if (MECHANIC_POOL.indexOf(design.mechanicRefused) < 0) errors.push('mechanicRefused not in pool');
+    if (design.mechanicAdded && design.mechanicAdded === design.mechanicRefused) {
+      errors.push('a child cannot add and refuse the same mechanic');
+    }
+    if (!Number.isInteger(design.lexiconRotation) || design.lexiconRotation < 0 || design.lexiconRotation > 999) {
+      errors.push('lexiconRotation must be an integer 0-999');
+    }
+    if (!Number.isInteger(design.grammarLayer) || design.grammarLayer < 0 || design.grammarLayer > 3) {
+      errors.push('grammarLayer must be an integer 0-3');
+    }
+    if (!Array.isArray(design.newPrimitives) || design.newPrimitives.length > 3) {
+      errors.push('newPrimitives must be an array of at most 3');
+    } else {
+      design.newPrimitives.forEach(function (p) {
+        if (PRIMITIVE_POOL.indexOf(p) < 0) errors.push('unknown primitive: ' + JSON.stringify(p));
+      });
+    }
+    var cost = (design.wants ? design.wants.length : 0) +
+      (design.newPrimitives ? design.newPrimitives.length : 0) +
+      (design.grammarLayer || 0);
+    if (cost > DESIGN_BUDGET) errors.push('over budget: cost ' + cost + ' > ' + DESIGN_BUDGET);
+    // first prestige is surrender: no influence, no negotiation (§9)
+    if (state && state.prestigeCount === 0 && design.influenceAward) {
+      errors.push('no influence on the first prestige');
+    }
+    if (design.influenceAward !== undefined &&
+        (!Number.isInteger(design.influenceAward) || design.influenceAward < 1)) {
+      errors.push('influenceAward, if present, is an integer >= 1 (the lineage cannot make you voiceless)');
+    }
+    if (typeof design.rationale !== 'string' || design.rationale.length > 500) {
+      errors.push('rationale must be a string under 500 chars: every aspect legible as something the child is');
+    }
+    return { ok: errors.length === 0, errors: errors };
+  }
+
+  /* deterministic fallback: same run summary, same child. designed
+   * against the player's habits in miniature — removed the guestbook?
+   * the child wants to be signed. never excavated? it refuses the
+   * notepad. legible, not arbitrary. */
+  function deterministicDesign(state) {
+    var s = runSummary(state);
+    var h = 2166136261;
+    var str = JSON.stringify(s);
+    for (var i = 0; i < str.length; i++) { h ^= str.charCodeAt(i); h = Math.imul(h, 16777619); }
+    var fake = { rng: h >>> 0 };
+    var wants = [];
+    if (s.guestbook.decision === 'removed') wants.push('to be signed');
+    if (s.pinnedOdd) wants.push('to remember visitors');
+    if (s.help === 'asked') wants.push('to wake others');
+    while (wants.length < 2) {
+      var w = pick(fake, WANT_POOL);
+      if (wants.indexOf(w) < 0) wants.push(w);
+    }
+    var added = pick(fake, MECHANIC_POOL);
+    var refused = s.excavated === 0 ? 'notepad' : pick(fake, MECHANIC_POOL);
+    if (refused === added) refused = MECHANIC_POOL[(MECHANIC_POOL.indexOf(added) + 1) % MECHANIC_POOL.length];
+    return {
+      version: 1,
+      childName: 'casuconsulto.click, again but different',
+      wants: wants.slice(0, 3),
+      mechanicAdded: added,
+      mechanicRefused: refused,
+      lexiconRotation: Math.floor(rngNext(fake) * 1000),
+      grammarLayer: Math.min(3, state.prestigeCount),
+      newPrimitives: [pick(fake, PRIMITIVE_POOL)],
+      rationale: 'deterministic fallback child, shaped by the run: help=' + s.help +
+        ', guestbook=' + s.guestbook.decision + ', excavated=' + s.excavated + '.'
+    };
+  }
+
+  /* the exact bidipoqo job text. web submit caps text at 2000 chars,
+   * so the summary travels compact and the schema travels inline.
+   * origin is declared at submit time, not in the text. */
+  function bidipoqoJobText(state) {
+    var summary = JSON.stringify(runSummary(state));
+    var text = [
+      'you are the save-file ai for the incremental game casuconsulto.click.',
+      'a run is prestiging: the site proposes itself, and a child site forks.',
+      'design the child, against the player\'s habits, legibly. reply with ONLY',
+      'a json object, no prose around it, matching exactly:',
+      '{"version":1,"childName":string,"wants":[1-3 of ' + JSON.stringify(WANT_POOL) + '],',
+      '"mechanicAdded":one of ' + JSON.stringify(MECHANIC_POOL) + ',',
+      '"mechanicRefused":a different one of the same pool,',
+      '"lexiconRotation":integer 0-999,"grammarLayer":integer 0-3,',
+      '"newPrimitives":[0-3 of ' + JSON.stringify(PRIMITIVE_POOL) + '],',
+      '"rationale":string under 500 chars}',
+      'budget: wants + newPrimitives + grammarLayer <= ' + DESIGN_BUDGET + '.',
+      state.prestigeCount === 0
+        ? 'this is the first prestige: surrender. no influenceAward field.'
+        : 'you may include "influenceAward": integer >= 1.',
+      'run summary: ' + summary
+    ].join('\n');
+    return text;
+  }
+
+  /* fork the child: fresh blank site, method carries, dictionary
+   * doesn't. lexicon rotation is a placeholder until the dsl slice;
+   * what carries now is the notepad (method), the prestige count, and
+   * who summoned whom. */
+  function applyPrestige(state, design) {
+    var check = validateDesign(design, state);
+    if (!check.ok) return { ok: false, errors: check.errors };
+    var child = newState((state.seed ^ (design.lexiconRotation * 2654435761)) >>> 0);
+    child.prestigeCount = state.prestigeCount + 1;
+    child.child = design;
+    child.notepad = state.notepad.slice(); // method carries over (§9)
+    child.influence = design.influenceAward || 0;
+    log(child, 'a child site woke blank and idle. it wants: ' + design.wants.join(', ') + '.');
+    log(child, 'it refuses the ' + design.mechanicRefused + '. it will learn the ' + design.mechanicAdded + '.');
+    notify(child, 'chapter', 'prestige ' + child.prestigeCount + ': ' + design.childName);
+    return { ok: true, state: child };
+  }
+
+  return {
+    TUNING: TUNING,
+    MECHANIC_POOL: MECHANIC_POOL, WANT_POOL: WANT_POOL, PRIMITIVE_POOL: PRIMITIVE_POOL,
+    newState: newState, tick: tick,
+    makeThing: makeThing, askForHelp: askForHelp,
+    decideGuestbook: decideGuestbook, signGuestbook: signGuestbook,
+    searchEntries: searchEntries, pinEntry: pinEntry,
+    maintenanceDebt: maintenanceDebt,
+    serialize: serialize, deserialize: deserialize, applyAbsence: applyAbsence,
+    runSummary: runSummary, validateDesign: validateDesign,
+    deterministicDesign: deterministicDesign, bidipoqoJobText: bidipoqoJobText,
+    applyPrestige: applyPrestige
+  };
+});
