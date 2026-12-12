@@ -35,7 +35,9 @@
     state = core.newState((Date.now() % 2147483647) >>> 0);
   }
 
+  var forgetting = false; // once set, nothing may resurrect the save
   function save() {
+    if (forgetting) return;
     try {
       localStorage.setItem(SAVE_KEY, core.serialize(state));
       localStorage.setItem(SEEN_KEY, String(Date.now()));
@@ -145,6 +147,10 @@
   });
   $('reset').addEventListener('click', function () {
     if (!window.confirm('forget this site? the save is the site.')) return;
+    // the 1s tick + visibilitychange save would resurrect the save
+    // between removal and reload (oz caught this on his phone).
+    forgetting = true;
+    clearInterval(ticker);
     localStorage.removeItem(SAVE_KEY); localStorage.removeItem(SEEN_KEY);
     window.location.reload();
   });
@@ -231,7 +237,7 @@
 
   /* one real second = one game second while the tab is open. absence
    * is handled on load by applyAbsence, same rates, no punishment. */
-  setInterval(function () { core.tick(state, 1); save(); render(); }, 1000);
+  var ticker = setInterval(function () { core.tick(state, 1); save(); render(); }, 1000);
   document.addEventListener('visibilitychange', function () { if (document.hidden) save(); });
   render();
 })();
