@@ -149,8 +149,10 @@
     if (state.log.length > TUNING.logCap) state.log.splice(0, state.log.length - TUNING.logCap);
   }
   function notify(state, kind, text) {
-    state.pile.push({ id: state.nextId++, t: Math.floor(state.t), kind: kind, text: text });
+    var entry = { id: state.nextId++, t: Math.floor(state.t), kind: kind, text: text };
+    state.pile.push(entry);
     if (state.pile.length > TUNING.pileCap) state.pile.splice(0, state.pile.length - TUNING.pileCap);
+    return entry.id;
   }
 
   function maintenanceDebt(state) {
@@ -244,8 +246,8 @@
         while (state.ideaAcc >= TUNING.ideaEverySec) {
           state.ideaAcc -= TUNING.ideaEverySec;
           var title = pick(state, IDEA_TITLES);
-          state.ideas.push({ id: state.nextId++, title: title, t: Math.floor(state.t) });
-          notify(state, 'idea', 'idea: ' + title);
+          var pileId = notify(state, 'idea', 'idea: ' + title);
+          state.ideas.push({ id: state.nextId++, title: title, t: Math.floor(state.t), pileId: pileId });
         }
       }
 
@@ -297,6 +299,10 @@
       return { ok: false, reason: 'not enough attention. it refills slowly; that is the cap on bursts.' };
     }
     var idea = state.ideas.shift();
+    // the pile is history, but a spent idea shouldn't read as waiting.
+    state.pile.forEach(function (p) {
+      if (p.id === idea.pileId) { p.kind = 'idea-made'; p.text = 'idea (made): ' + idea.title; }
+    });
     state.attention -= TUNING.makeThingAttentionCost;
     var name = TOY_NAMES[state.stats.made % TOY_NAMES.length];
     var toy = {

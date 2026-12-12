@@ -56,6 +56,7 @@ test('make a thing spends idea+attention, produces toy + debt', () => {
   assert.strictEqual(s.attention, attBefore - core.TUNING.makeThingAttentionCost);
   assert.ok(r.toy.debt >= 1);
   assert.strictEqual(core.maintenanceDebt(s), r.toy.debt);
+  assert.ok(s.pile.some(p => p.kind === 'idea-made'), 'spent idea marked made in the pile');
 });
 
 test('toys get visits and slowly break', () => {
