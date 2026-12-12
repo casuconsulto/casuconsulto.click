@@ -57,6 +57,8 @@ test('make a thing spends idea+attention, produces toy + debt', () => {
   assert.ok(r.toy.debt >= 1);
   assert.strictEqual(core.maintenanceDebt(s), r.toy.debt);
   assert.ok(s.pile.some(p => p.kind === 'idea-made'), 'spent idea marked made in the pile');
+  const def = core.IDEAS.find(d => d.title === r.toy.fromIdea);
+  assert.ok(def && r.toy.name.startsWith(def.toy), 'toy correlates with its idea');
 });
 
 test('toys get visits and slowly break', () => {

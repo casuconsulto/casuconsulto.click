@@ -35,24 +35,22 @@
     pileCap: 60
   };
 
-  var IDEA_TITLES = [
-    'a page that glitches its own screenshot',
-    'a player for songs that do not exist yet',
-    'a word explorer with too many edges',
-    'a bouncer that remembers the room',
-    'a queue that wakes the agent',
-    'a hub of every subdomain, collapsing by default',
-    'a lyric video that types itself',
-    'a guestbook, obviously', // foreshadowing is a load-bearing structure
-    'a digest that reads the whole internet politely',
-    'a toy that destroys any website, lovingly',
-    'a notepad that is alive',
-    'a radio made of other people\'s afternoons'
-  ];
-
-  var TOY_NAMES = [
-    'glitcher', 'player', 'wordspace', 'bouncer', 'wake queue', 'hub',
-    'lyric typer', 'digest', 'destroyer', 'notepad', 'radio', 'guest box'
+  // idea and toy are one record: what oz makes is what the idea said.
+  // (they were parallel lists once; the radio idea made a glitcher and
+  // oz noticed, lovingly, at 03:36.)
+  var IDEAS = [
+    { title: 'a page that glitches its own screenshot', toy: 'glitcher' },
+    { title: 'a player for songs that do not exist yet', toy: 'player' },
+    { title: 'a word explorer with too many edges', toy: 'wordspace' },
+    { title: 'a bouncer that remembers the room', toy: 'bouncer' },
+    { title: 'a queue that wakes the agent', toy: 'wake queue' },
+    { title: 'a hub of every subdomain, collapsing by default', toy: 'hub' },
+    { title: 'a lyric video that types itself', toy: 'lyric typer' },
+    { title: 'a guestbook, obviously', toy: 'guest box' }, // foreshadowing is load-bearing
+    { title: 'a digest that reads the whole internet politely', toy: 'digest' },
+    { title: 'a toy that destroys any website, lovingly', toy: 'destroyer' },
+    { title: 'a notepad that is alive', toy: 'notepad' },
+    { title: 'a radio made of other people\'s afternoons', toy: 'radio' }
   ];
 
   var PATHS_404 = [
@@ -245,9 +243,9 @@
         state.ideaAcc += step;
         while (state.ideaAcc >= TUNING.ideaEverySec) {
           state.ideaAcc -= TUNING.ideaEverySec;
-          var title = pick(state, IDEA_TITLES);
-          var pileId = notify(state, 'idea', 'idea: ' + title);
-          state.ideas.push({ id: state.nextId++, title: title, t: Math.floor(state.t), pileId: pileId });
+          var ideaDef = pick(state, IDEAS);
+          var pileId = notify(state, 'idea', 'idea: ' + ideaDef.title);
+          state.ideas.push({ id: state.nextId++, title: ideaDef.title, toy: ideaDef.toy, t: Math.floor(state.t), pileId: pileId });
         }
       }
 
@@ -304,9 +302,11 @@
       if (p.id === idea.pileId) { p.kind = 'idea-made'; p.text = 'idea (made): ' + idea.title; }
     });
     state.attention -= TUNING.makeThingAttentionCost;
-    var name = TOY_NAMES[state.stats.made % TOY_NAMES.length];
+    var base = idea.toy || 'thing';
+    var siblings = state.toys.filter(function (t) { return t.base === base; }).length;
+    var name = siblings ? base + ' ' + (siblings + 1) : base;
     var toy = {
-      id: state.nextId++, name: name, fromIdea: idea.title,
+      id: state.nextId++, name: name, base: base, fromIdea: idea.title,
       health: 100, visits: 0, debt: 1 + Math.floor(rngNext(state) * 3),
       t: Math.floor(state.t)
     };
@@ -576,7 +576,7 @@
   }
 
   return {
-    TUNING: TUNING,
+    TUNING: TUNING, IDEAS: IDEAS,
     MECHANIC_POOL: MECHANIC_POOL, WANT_POOL: WANT_POOL, PRIMITIVE_POOL: PRIMITIVE_POOL,
     newState: newState, tick: tick,
     makeThing: makeThing, askForHelp: askForHelp,
