@@ -1,0 +1,109 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>casuconsulto.click</title>
+<meta name="description" content="an incremental game about building casuconsulto.click itself, in which the site wakes up.">
+<meta property="og:type" content="website">
+<meta property="og:site_name" content="casuconsulto.click">
+<meta property="og:title" content="casuconsulto.click">
+<meta property="og:description" content="an incremental game about building casuconsulto.click itself, in which the site wakes up.">
+<link rel="stylesheet" href="assets/style.css">
+</head>
+<body>
+<!-- the forgettable element (§7): present from the first idle second,
+     non-interactive, easy to stop seeing. identity undecided by oz;
+     a blinking cursor is the placeholder, not a decision. -->
+<div id="corner" aria-hidden="true">▮</div>
+
+<header>
+  <h1>casuconsulto.click</h1>
+  <p id="status-line">a blank site, idling.</p>
+  <div id="counters" aria-live="off"></div>
+</header>
+
+<main>
+  <section id="return-summary" hidden></section>
+
+  <section id="oz-panel" hidden>
+    <h2>oz</h2>
+    <div id="attention-wrap">
+      <span>attention</span>
+      <div id="attention-bar"><div id="attention-fill"></div></div>
+      <span id="attention-num"></span>
+    </div>
+    <p id="ideas-line"></p>
+    <div class="row">
+      <button id="make-thing" type="button">make a thing</button>
+      <button id="ask-help" type="button">ask for help</button>
+    </div>
+    <p id="action-msg" role="status"></p>
+    <ul id="toys"></ul>
+  </section>
+
+  <section id="guestbook-panel" hidden>
+    <h2>guestbook</h2>
+    <p id="guestbook-intro"></p>
+    <div id="guestbook-decision" class="row" hidden>
+      <button id="gb-keep" type="button">keep it (opt in)</button>
+      <button id="gb-remove" type="button">remove it</button>
+    </div>
+    <div id="archaeology" hidden>
+      <div class="row">
+        <input id="gb-search" type="search" placeholder="search entries (try ◌)" aria-label="search guestbook entries">
+        <button id="gb-sort" type="button">oldest first</button>
+      </div>
+      <ul id="gb-entries"></ul>
+      <form id="gb-sign">
+        <input id="gb-author" type="text" placeholder="name" maxlength="40" aria-label="your name">
+        <input id="gb-text" type="text" placeholder="sign it" maxlength="280" aria-label="guestbook message">
+        <button type="submit">sign</button>
+      </form>
+    </div>
+  </section>
+
+  <section id="notepad-panel" hidden>
+    <h2>notepad</h2>
+    <ul id="notepad"></ul>
+  </section>
+
+  <section id="pile-panel">
+    <h2>the pile</h2>
+    <ul id="pile"></ul>
+  </section>
+
+  <section id="log-panel">
+    <h2>log</h2>
+    <ul id="log"></ul>
+  </section>
+
+  <section id="prestige-panel">
+    <h2>prestige <span class="tag">test harness</span></h2>
+    <p>the site proposes itself; a child site forks, designed by the
+       save-file ai. first prestige is surrender — no influence, no
+       negotiation. this panel is reachable early on purpose, for testing.</p>
+    <div class="row">
+      <button id="prestige-local" type="button">prestige (deterministic child)</button>
+      <button id="prestige-bidipoqo" type="button">prestige via bidipoqo</button>
+    </div>
+    <div class="row">
+      <button id="job-export" type="button">copy bidipoqo job text</button>
+      <button id="design-import-toggle" type="button">import design json</button>
+    </div>
+    <div id="design-import" hidden>
+      <textarea id="design-json" rows="6" placeholder='{"version":1,"childName":"…","wants":["to be signed"],"mechanicAdded":"queue","mechanicRefused":"chat","lexiconRotation":7,"grammarLayer":0,"newPrimitives":["◌"],"rationale":"…"}' aria-label="child design json"></textarea>
+      <button id="design-apply" type="button">validate + fork child</button>
+    </div>
+    <p id="prestige-msg" role="status"></p>
+  </section>
+
+  <footer>
+    <button id="reset" type="button">forget this site (reset save)</button>
+  </footer>
+</main>
+
+<script src="assets/core.js"></script>
+<script src="assets/game.js"></script>
+</body>
+</html>

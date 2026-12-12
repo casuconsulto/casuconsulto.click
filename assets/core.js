@@ -208,7 +208,7 @@
       state.t += step;
 
       // visits: the blank site's clear idle output (§4)
-      state.visitAcc += step * (0.25 + state.toys.length * 0.12);
+      state.visitAcc += step * (0.4 + state.toys.length * 0.12);
       while (state.visitAcc >= 1) {
         state.visitAcc -= 1;
         state.visits.requests++;

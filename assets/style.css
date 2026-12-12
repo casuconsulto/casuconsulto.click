@@ -1,0 +1,47 @@
+/* casuconsulto.click — mobile first, lowercase, system fonts only.
+ * no external font loading, ever (standing rule; it breaks spaces). */
+* { box-sizing: border-box; }
+html { -webkit-text-size-adjust: 100%; }
+body {
+  margin: 0 auto; max-width: 44rem; padding: 1rem 1rem 3rem;
+  background: #0b0e0c; color: #cfe3d4;
+  font-family: ui-monospace, "SF Mono", Menlo, Consolas, monospace;
+  font-size: 16px; line-height: 1.5; text-transform: lowercase;
+}
+input, textarea, button { text-transform: lowercase; }
+h1 { font-size: 1.4rem; margin: 0.5rem 0 0; color: #7dff9a; }
+h2 { font-size: 1rem; margin: 1.6rem 0 0.5rem; color: #7dff9a; }
+.tag { color: #0b0e0c; background: #ff7dc4; padding: 0 0.4em; font-size: 0.75rem; }
+#status-line { color: #8fae97; margin: 0.2rem 0; }
+#counters { color: #8fae97; font-size: 0.9rem; }
+#corner {
+  position: fixed; top: 0.6rem; left: 0.8rem; color: #33503c;
+  animation: blink 1.6s steps(1) infinite; pointer-events: none;
+}
+@keyframes blink { 50% { opacity: 0.15; } }
+section { border-top: 1px solid #223528; padding-bottom: 0.5rem; }
+ul { list-style: none; margin: 0.5rem 0; padding: 0; }
+li { padding: 0.35rem 0; border-bottom: 1px dotted #1c2b21; overflow-wrap: anywhere; }
+.row { display: flex; flex-wrap: wrap; gap: 0.6rem; margin: 0.6rem 0; }
+button, input, textarea {
+  font: inherit; color: #cfe3d4; background: #122016;
+  border: 1px solid #2e4a37; border-radius: 0.4rem;
+  padding: 0.7rem 1rem; min-height: 48px; /* touch targets */
+}
+button:active { background: #1c3324; }
+button:disabled { opacity: 0.45; }
+input[type="search"], input[type="text"] { flex: 1 1 10rem; min-width: 0; }
+textarea { width: 100%; }
+#gb-sign { display: flex; flex-wrap: wrap; gap: 0.6rem; margin-top: 0.8rem; }
+#attention-wrap { display: flex; align-items: center; gap: 0.6rem; }
+#attention-bar { flex: 1; height: 0.8rem; border: 1px solid #2e4a37; border-radius: 0.3rem; overflow: hidden; }
+#attention-fill { height: 100%; background: #7dff9a; transition: width 0.4s linear; }
+.toy-broken { color: #ff7dc4; }
+.entry-bot { color: #6d8574; }
+.entry-odd { color: #ffe97d; }
+.entry-meta { color: #5d7466; font-size: 0.85rem; }
+.pin { min-height: 40px; padding: 0.3rem 0.7rem; margin-left: 0.6rem; }
+#return-summary { background: #122016; border: 1px solid #2e4a37; padding: 0.6rem 1rem; margin-top: 1rem; }
+#action-msg, #prestige-msg { color: #ffe97d; min-height: 1.5em; }
+footer { margin-top: 2rem; }
+@media (min-width: 40rem) { body { padding-top: 2rem; } }
