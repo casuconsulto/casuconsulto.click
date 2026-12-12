@@ -264,6 +264,19 @@ skin them.
     habits. removal is personality: a child that refuses an organ.
   - failure mode is arbitrariness. every designed aspect must be legible
     as something the child is.
+- first-version implementation (oz, 03:24): the first version is mostly
+  for oz, and the prestige ai is implemented with bidipoqo for testing.
+  once he is happy with it, figure out a more portable system. so the
+  save-file ai sits behind a narrow interface from day one — run summary
+  in, constrained child-design program out, validated locally — with
+  bidipoqo as the first backend and portability as a later backend swap,
+  not a rewrite. practical constraints from the existing system: browser
+  submit needs a bidipoqo ui session; the machine bearer stays
+  server-side and never ships to the browser; the game's origin (prod +
+  preview) joins the bidipoqo cors allowlist as part of wiring it up
+  (standing rule, dec 11); jobs declare origin `incremental-game`. a
+  deterministic local generator is the fallback when bidipoqo is
+  unreachable, so prestige never hard-blocks on the wake system.
 - influence: negotiating the child's design is eventually an influence the
   player can get, sort of like prestige currency, but almost certainly
   not on the first prestige. (oz, 02:50) first prestige is surrender.
@@ -367,9 +380,15 @@ the smallest thing that is actually the game and not a mockup of it:
 5. persistence across reloads and absence; return summary of what
    changed. save is the site.
 
-explicitly not in the slice: the dsl, the alphabet, prestige, the
-save-file ai, the time loop. those are later installments, which is
-the point.
+explicitly not in the slice: the dsl, the alphabet, the time loop.
+those are later installments, which is the point.
+
+second slice, for testing (oz, 03:24): prestige with the save-file ai
+implemented via bidipoqo. reachable on a test timescale, not only at a
+full run's end: run summary out, constrained child-design program back,
+validator + simulator dry-run, child site forked with shuffled lexicon
+and its own wants. deterministic local fallback if bidipoqo is down.
+portable backend later, once oz is happy with the shape.
 
 ## 14. open questions
 
