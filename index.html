@@ -13,9 +13,11 @@
 </head>
 <body>
 <!-- the forgettable element (§7): present from the first idle second,
-     non-interactive, easy to stop seeing. identity undecided by oz;
-     a blinking cursor is the placeholder, not a decision. -->
-<div id="corner" aria-hidden="true">▮</div>
+     easy to stop seeing. identity undecided by oz; a blinking cursor is
+     the placeholder, not a decision. poking it reveals the prestige
+     test harness, which stays out of the experience until asked for
+     (oz, dec 12: visible test tooling kills the experience). -->
+<div id="corner" aria-hidden="true" title="">▮</div>
 
 <header>
   <h1>casuconsulto.click</h1>
@@ -78,11 +80,12 @@
     <ul id="log"></ul>
   </section>
 
-  <section id="prestige-panel">
+  <section id="prestige-panel" hidden>
     <h2>prestige <span class="tag">test harness</span></h2>
     <p>the site proposes itself; a child site forks, designed by the
        save-file ai. first prestige is surrender — no influence, no
-       negotiation. this panel is reachable early on purpose, for testing.</p>
+       negotiation. hidden until the corner cursor is poked (or ?test=1):
+       test tooling does not get to sit inside the experience.</p>
     <div class="row">
       <button id="prestige-local" type="button">prestige (deterministic child)</button>
       <button id="prestige-bidipoqo" type="button">prestige via bidipoqo</button>

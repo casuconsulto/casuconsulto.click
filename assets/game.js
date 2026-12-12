@@ -149,6 +149,15 @@
     window.location.reload();
   });
 
+  /* ---- prestige visibility -------------------------------------------
+   * the harness is for testing, not for the experience (oz, dec 12).
+   * hidden by default; poking the forgettable corner cursor toggles
+   * it, and ?test=1 reveals it directly. */
+  if (/[?&]test=1\b/.test(window.location.search)) $('prestige-panel').hidden = false;
+  $('corner').addEventListener('click', function () {
+    $('prestige-panel').hidden = !$('prestige-panel').hidden;
+  });
+
   /* ---- prestige -----------------------------------------------------
    * three backends, one contract (docs/prestige-ai.md):
    *  1. own same-origin /api/prestige-design route (la.playa pattern:

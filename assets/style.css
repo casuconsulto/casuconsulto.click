@@ -15,8 +15,10 @@ h2 { font-size: 1rem; margin: 1.6rem 0 0.5rem; color: #7dff9a; }
 #status-line { color: #8fae97; margin: 0.2rem 0; }
 #counters { color: #8fae97; font-size: 0.9rem; }
 #corner {
-  position: fixed; top: 0.6rem; left: 0.8rem; color: #33503c;
-  animation: blink 1.6s steps(1) infinite; pointer-events: none;
+  position: fixed; top: 0; left: 0; color: #33503c;
+  padding: 0.9rem 1.1rem; /* a poke target that doesn't look like one */
+  animation: blink 1.6s steps(1) infinite; cursor: default;
+  -webkit-tap-highlight-color: transparent;
 }
 @keyframes blink { 50% { opacity: 0.15; } }
 section { border-top: 1px solid #223528; padding-bottom: 0.5rem; }
