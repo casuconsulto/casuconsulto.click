@@ -1,4 +1,8 @@
-# incremental game — unfolding systems
+# casuconsulto.click
+
+an incremental game — unfolding systems. name decided by oz 2026-12-12
+~03:25 cst: just call it casuconsulto.click, because the site domain name
+fits the concept perfectly. the title is the address is the protagonist.
 
 spec v0, captured 2026-12-12 ~03:23 cst from the design riff in the side chat
 "incremental game — unfolding systems" (dc280004-62ea-40b2-8c74-5ea51f5a0c8c),
@@ -401,4 +405,6 @@ portable backend later, once oz is happy with the shape.
   unsure, oz).
 - what the first toy choices are, and what a toy does before tacitus.
 - how the assistant who helps write the dsl is characterized.
-- name. working slug: incremental-game.
+- where it lives: the title is the apex domain, which is currently the
+  hub. subdomain, path, or eventual takeover of the root is undecided.
+  repo slug stays incremental-game until renamed to match.
