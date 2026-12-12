@@ -410,6 +410,6 @@ portable backend later, once oz is happy with the shape.
   unsure, oz).
 - what the first toy choices are, and what a toy does before tacitus.
 - how the assistant who helps write the dsl is characterized.
-- where it lives: the title is the apex domain, which is currently the
-  hub. subdomain, path, or eventual takeover of the root is undecided.
-  repo slug stays incremental-game until renamed to match.
+- where it lives: subdomain `game` (oz, 03:27) — game.casuconsulto.click
+  eventually, game.preview.casuconsulto.click for now. repo slug stays
+  incremental-game until renamed to match.
