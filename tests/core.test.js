@@ -71,6 +71,15 @@ test('toys get visits and slowly break', () => {
   assert.ok(s.stats.broken >= 1);
 });
 
+test('log keeps breathing after oz arrives', () => {
+  const s = toOz(fresh());
+  core.tick(s, 60);
+  core.makeThing(s);
+  const before = s.log.length;
+  core.tick(s, 180);
+  assert.ok(s.log.length > before + 3, 'ambient visitor lines keep landing');
+});
+
 test('waiting: site manifests guestbook, noticed immediately, near-empty', () => {
   const s = toGuestbookNoticed(fresh());
   assert.strictEqual(s.help, 'waited');

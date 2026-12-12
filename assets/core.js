@@ -31,6 +31,7 @@
     mediationDelaySec: 120,       // asking for help delays *noticing* (§5)
     botEverySec: 9,               // guestbook spam accrual once it exists
     genuineEverySec: 75,
+    ambientLogEverySec: 24,       // the log keeps breathing after oz arrives
     logCap: 200,
     pileCap: 60
   };
@@ -193,6 +194,28 @@
     }
   }
 
+  function ambientLine(state) {
+    var broken = state.toys.filter(function (t) { return t.health === 0; });
+    var pool = [
+      'someone loaded the page, stayed a moment, left no trace',
+      '404 ' + pick(state, PATHS_404) + ' — still asking for pages that do not exist yet',
+      'a crawler indexed what there is. it will be back',
+      'requests keep arriving. the site keeps answering'
+    ];
+    if (state.toys.length) {
+      var toy = pick(state, state.toys);
+      pool.push('someone visited the ' + toy.name + ' (' + toy.visits + ' visits so far)');
+      pool.push('the ' + toy.name + ' hums at health ' + Math.round(toy.health));
+    }
+    if (broken.length) {
+      pool.push('someone visited the ' + broken[0].name + '. it is still broken. they stayed anyway');
+    }
+    if (state.guestbook.manifestedAt !== null && state.guestbook.noticedAt !== null) {
+      pool.push('the guestbook has ' + state.guestbook.entries.length + ' entries and counting');
+    }
+    return pick(state, pool);
+  }
+
   /* ---- the tick ------------------------------------------------------
    * advances the site dt game-seconds. returns event strings for the
    * return summary / ui toasts. absence is never punished: rates just
@@ -283,6 +306,15 @@
         log(state, 'there is a guestbook. it has been here a while. tacitus had summarized it away.');
         notify(state, 'site', 'a guestbook manifested some time ago. it is not empty anymore.');
         events.push('guestbook noticed, late');
+      }
+      // ambient log: visitors keep arriving after oz does, and the log
+      // should say so. one line per ambient interval, drawn from what
+      // actually happened lately — not one line per request. (oz
+      // noticed the silence at 03:44: counters climbing, log dead.)
+      state.logAcc = (state.logAcc || 0) + step;
+      if (state.logAcc >= TUNING.ambientLogEverySec) {
+        state.logAcc = 0;
+        log(state, ambientLine(state));
       }
       accrueEntries(state, state.t);
     }
