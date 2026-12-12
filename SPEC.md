@@ -278,7 +278,12 @@ skin them.
   submit needs a bidipoqo ui session; the machine bearer stays
   server-side and never ships to the browser; the game's origin (prod +
   preview) joins the bidipoqo cors allowlist as part of wiring it up
-  (standing rule, dec 11); jobs declare origin `incremental-game`. a
+  (standing rule, dec 11); jobs declare origin `incremental-game`. the
+  submission pattern is la.playa's remix route, proven dec 11: the
+  browser posts to the game's own same-origin api route, the route
+  validates the oz session server-side, then machine-submits to
+  bidipoqo with the token from server env. the browser never talks to
+  bidipoqo directly. a
   deterministic local generator is the fallback when bidipoqo is
   unreachable, so prestige never hard-blocks on the wake system.
 - influence: negotiating the child's design is eventually an influence the
