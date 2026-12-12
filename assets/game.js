@@ -145,8 +145,20 @@
     if (r.ok) $('gb-text').value = '';
     act(r, 'action-msg');
   });
+  var resetArmed = false, resetTimer = null;
   $('reset').addEventListener('click', function () {
-    if (!window.confirm('forget this site? the save is the site.')) return;
+    // in-page two-step confirm: native confirm() is auto-dismissed in
+    // some browsers/webviews, which made forgetting silently do nothing.
+    if (!resetArmed) {
+      resetArmed = true;
+      $('reset').textContent = 'really forget? the save is the site. tap again.';
+      resetTimer = setTimeout(function () {
+        resetArmed = false;
+        $('reset').textContent = 'forget this site (reset save)';
+      }, 4000);
+      return;
+    }
+    clearTimeout(resetTimer);
     // the 1s tick + visibilitychange save would resurrect the save
     // between removal and reload (oz caught this on his phone).
     forgetting = true;
