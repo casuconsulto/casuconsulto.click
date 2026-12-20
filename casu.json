@@ -1,0 +1,17 @@
+{
+  "embed": {
+    "web": true,
+    "identity": {
+      "title": "casuconsulto.click",
+      "description": "an incremental game about building casuconsulto.click itself, in which the site wakes up.",
+      "canonical_url": "https://game.casuconsulto.click/",
+      "image": "https://game.casuconsulto.click/og-image.png",
+      "image_alt": "casuconsulto.click title card",
+      "twitter_card": "summary_large_image",
+      "theme_color": "#0b0e0c",
+      "favicon": "/favicon.svg",
+      "manifest": "/manifest.webmanifest"
+    },
+    "image_asset": "og-image.png"
+  }
+}
