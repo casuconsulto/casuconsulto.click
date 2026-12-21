@@ -1,5 +1,7 @@
 # game — index
 
+what it is: an incremental game about building casuconsulto.click itself, in which the site wakes up.
+
 agents: read this first. generated 2026-12-20 from deploy-budget registry + directory listing (casu doctor debt batch); edit freely, facts over prose.
 
 readme heading: casuconsulto.click
