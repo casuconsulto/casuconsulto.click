@@ -45,9 +45,21 @@ plot. both. it's both.)
 - archaeology: search entries (try `◌`), sort by time, pin to the
   notepad. ignoring the spam is valid. the spam does not mind. the
   spam has all the time there is.
-- persistence in localstorage, offline progress, return summary.
-  absence is never punished. the site waits. that's the whole
-  relationship, really.
+- the tacitus chapter (dec 21): once the guestbook decision settles,
+  the queue becomes the verb. jobs file themselves from real state —
+  repair low toys, triage guestbook spam strata (or dig the logs
+  where a removed guestbook was), deploy/polish healthy toys so
+  visitors find them faster — and tacitus works them idle, here or
+  while you're gone. your scarce resource stops being attention and
+  becomes direction: repair first, visitors first, or dig first.
+  who summoned whom is remembered in the copy and never priced.
+  and ◌ recurs in the queue margins; the notepad wakes up and lets
+  you write your own label for it. nothing confirms the label. the
+  label does not dictate what it does.
+- persistence in localstorage, offline progress, return summary
+  (including jobs tacitus finished while you were gone). absence is
+  never punished. the site waits. that's the whole relationship,
+  really.
 - prestige test harness: fork a child site designed by the save-file
   ai — deterministic local child, bidipoqo via own `/api` route
   (lands at deploy), or export/import the design json by hand.
@@ -64,12 +76,14 @@ not arrive fully awake; that would be showing off.
 node tests/core.test.js
 ```
 
-18 tests, no deps: idle accumulation, idea/attention economy,
+28 tests, no deps: idle accumulation, idea/attention economy,
 make-a-thing debt, ask-vs-wait guestbook timing and spam strata,
 archaeology search/pin, persistence round-trip, absence summary,
 prestige validator accept/reject, deterministic fallback, bidipoqo
-job-text cap, child fork carry-over. the site may be haunted, but it
-is haunted under test coverage.
+job-text cap, child fork carry-over, tacitus chapter on both summon
+paths, queue completion/policy/absence work, glyph label, old-save
+migration. the site may be haunted, but it is haunted under test
+coverage.
 
 ## layout
 

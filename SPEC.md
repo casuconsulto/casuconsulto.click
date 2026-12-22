@@ -392,6 +392,18 @@ the smallest thing that is actually the game and not a mockup of it:
 explicitly not in the slice: the dsl, the alphabet, the time loop.
 those are later installments, which is the point.
 
+built dec 21, 2026 on oz's "go" (tacitus proposal, implemented):
+the tacitus chapter. after the guestbook decision settles (~40s on
+test timescale) the queue becomes the verb on both summon paths —
+asked: tacitus formalizes the queue; waited: the site invites him
+in; copy remembers who summoned whom, mechanics don't price it.
+jobs file from real state (repair, triage/dig, deploy for visit
+draw), tacitus completes one per ~20s in the same tick absence
+uses, and direction (repair/visitors/dig policy) is the player's
+scarce resource. ◌ recurs at chapter open and the notepad accepts
+an unverified player label with provenance (§7 scaffolding only;
+the dsl itself is still a later installment).
+
 second slice, for testing (oz, 03:24): prestige with the save-file ai
 implemented via bidipoqo. reachable on a test timescale, not only at a
 full run's end: run summary out, constrained child-design program back,

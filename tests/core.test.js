@@ -212,5 +212,131 @@ test('prestige forks a child: method carries, numbers do not', () => {
   assert.ok(r.state.child.wants.length >= 1);
 });
 
+function toTacitus(s, keep) {
+  toGuestbookNoticed(s);
+  core.tick(s, 60);
+  if (s.ideas.length && s.attention >= core.TUNING.makeThingAttentionCost) core.makeThing(s);
+  assert.ok(core.decideGuestbook(s, keep !== false).ok);
+  core.tick(s, core.TUNING.tacitusChapterAfterDecisionSec + 2);
+  assert.strictEqual(s.phase, 'tacitus', 'tacitus chapter opens after decision settles');
+  return s;
+}
+
+test('tacitus chapter opens on waited path: site invites him in', () => {
+  const s = toTacitus(fresh(), true);
+  assert.strictEqual(s.help, 'waited');
+  assert.ok(s.log.some(l => l.text.includes('site invited tacitus in')), 'who summoned whom: site');
+  assert.ok(s.symbolSeenAt !== null, '◌ recurred');
+  assert.ok(s.pile.some(p => p.kind === 'symbol'), 'symbol notification in pile');
+});
+
+test('tacitus chapter opens on asked path: he formalizes the queue', () => {
+  const s = toOz(fresh());
+  assert.ok(core.askForHelp(s).ok);
+  while (s.guestbook.noticedAt === null && s.t < 1000) core.tick(s, 1);
+  assert.ok(core.decideGuestbook(s, true).ok);
+  core.tick(s, core.TUNING.tacitusChapterAfterDecisionSec + 2);
+  assert.strictEqual(s.phase, 'tacitus');
+  assert.ok(s.log.some(l => l.text.includes('formalized the queue')), 'who summoned whom: oz asked');
+});
+
+test('removed guestbook: dig jobs instead of triage', () => {
+  const s = toTacitus(fresh(), false);
+  core.tick(s, 5);
+  assert.ok(s.queue.some(j => j.kind === 'dig'), 'dig job filed');
+  assert.ok(!s.queue.some(j => j.kind === 'triage'), 'no triage without a guestbook');
+});
+
+test('queue jobs complete idle: repair restores health, reduces debt', () => {
+  const s = toTacitus(fresh(), true);
+  assert.ok(s.toys.length >= 1, 'a toy exists to repair');
+  const toy = s.toys[0];
+  toy.health = 10; toy.debt = 3;
+  core.setQueuePolicy(s, 'repair');
+  const doneBefore = s.jobsDone;
+  core.tick(s, core.TUNING.jobEverySec * 3);
+  assert.ok(s.jobsDone > doneBefore, 'jobs completed in tick');
+  assert.ok(toy.health > 10, 'repair restored health: ' + toy.health);
+  assert.ok(toy.debt < 3, 'repair reduced debt: ' + toy.debt);
+});
+
+test('policy reorders what tacitus takes next', () => {
+  const s = toTacitus(fresh(), true);
+  s.toys[0].health = 10; // files repair
+  core.tick(s, 2); // file jobs without completing (jobEverySec not reached... acc may carry)
+  s.queue = [
+    { id: 9001, kind: 'deploy', toyId: s.toys[0].id, label: 'deploy', t: 0 },
+    { id: 9002, kind: 'repair', toyId: s.toys[0].id, label: 'repair', t: 1 },
+    { id: 9003, kind: 'triage', toyId: null, label: 'triage', t: 2 }
+  ];
+  core.setQueuePolicy(s, 'repair');
+  assert.strictEqual(core.sortedQueue(s)[0].kind, 'repair');
+  core.setQueuePolicy(s, 'visitors');
+  assert.strictEqual(core.sortedQueue(s)[0].kind, 'deploy');
+  core.setQueuePolicy(s, 'dig');
+  assert.strictEqual(core.sortedQueue(s)[0].kind, 'triage', 'dig prioritizes triage when kept');
+  assert.strictEqual(core.setQueuePolicy(s, 'lasers').ok, false);
+});
+
+test('absence: tacitus finishes jobs while away, summary says so', () => {
+  const s = toTacitus(fresh(), true);
+  const before = s.jobsDone;
+  const lines = core.applyAbsence(s, 1800);
+  assert.ok(s.jobsDone > before, 'jobs done during absence');
+  assert.ok(lines.some(l => l.includes('tacitus finished')), 'return summary: ' + lines.join(' | '));
+});
+
+test('glyph label: stored, unverified, relabel free with provenance', () => {
+  const s = toTacitus(fresh(), true);
+  assert.ok(core.setGlyphLabel(s, 'a place to sign').ok);
+  assert.strictEqual(s.glyphLabel.text, 'a place to sign');
+  assert.ok(typeof s.glyphLabel.t === 'number', 'provenance timestamp');
+  core.tick(s, 30);
+  assert.ok(core.setGlyphLabel(s, 'an invitation').ok);
+  assert.strictEqual(s.glyphLabel.text, 'an invitation');
+  assert.strictEqual(s.glyphLabelHistory.length, 1, 'old theory kept');
+  assert.strictEqual(s.glyphLabelHistory[0].text, 'a place to sign');
+  const early = fresh();
+  assert.strictEqual(core.setGlyphLabel(early, 'too soon').ok, false, 'no label before symbol');
+});
+
+test('old saves migrate: missing tacitus fields get defaults', () => {
+  const s = toGuestbookNoticed(fresh());
+  core.decideGuestbook(s, true);
+  const raw = JSON.parse(core.serialize(s));
+  delete raw.queue; delete raw.queuePolicy; delete raw.jobAcc; delete raw.jobsDone;
+  delete raw.strataSummarized; delete raw.symbolSeenAt; delete raw.glyphLabel;
+  delete raw.glyphLabelHistory; delete raw.tacitusChapterAt;
+  delete raw.guestbook.decisionAt;
+  raw.toys.forEach(t => delete t.draw);
+  const back = core.deserialize(JSON.stringify(raw));
+  assert.deepStrictEqual(back.queue, []);
+  assert.strictEqual(back.queuePolicy, 'repair');
+  assert.strictEqual(back.jobsDone, 0);
+  assert.strictEqual(back.glyphLabel, null);
+  assert.strictEqual(back.guestbook.decisionAt, back.t, 'decision settles from load');
+  core.tick(back, core.TUNING.tacitusChapterAfterDecisionSec + 2);
+  assert.strictEqual(back.phase, 'tacitus', 'migrated save reaches the chapter');
+});
+
+test('prestige carries label + pins, resets queue and chapter', () => {
+  const s = toTacitus(fresh(), true);
+  core.setGlyphLabel(s, 'an invitation');
+  core.tick(s, core.TUNING.jobEverySec * 2);
+  const odd = s.guestbook.entries.find(e => e.kind === 'odd');
+  if (odd) core.pinEntry(s, odd.id);
+  const summary = core.runSummary(s);
+  assert.strictEqual(summary.tacitus.glyphLabel, true, 'summary carries label presence');
+  assert.ok(summary.tacitus.jobsDone >= 0 && summary.tacitus.policy);
+  assert.ok(core.bidipoqoJobText(s).length <= 2000, 'job text still fits cap');
+  const r = core.applyPrestige(s, core.deterministicDesign(s));
+  assert.ok(r.ok);
+  assert.strictEqual(r.state.phase, 'blank');
+  assert.deepStrictEqual(r.state.queue, [], 'queue resets');
+  assert.strictEqual(r.state.jobsDone, 0);
+  assert.strictEqual(r.state.glyphLabel.text, 'an invitation', 'theory carries, unverified');
+  assert.strictEqual(r.state.notepad.length, s.notepad.length, 'pins carry');
+});
+
 console.log(`\n${passed} passed, ${failed} failed`);
 process.exit(failed ? 1 : 0);
