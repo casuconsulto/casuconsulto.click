@@ -32,6 +32,10 @@
     botEverySec: 9,               // guestbook spam accrual once it exists
     genuineEverySec: 75,
     ambientLogEverySec: 24,       // the log keeps breathing after oz arrives
+    tacitusChapterAfterDecisionSec: 40, // decision settles, then hands multiply (§3)
+    jobEverySec: 20,              // tacitus completes one queued job per interval
+    repairBelowHealth: 60,        // toys under this file repair jobs
+    repairRestore: 55,            // health a completed repair gives back
     logCap: 200,
     pileCap: 60
   };
@@ -128,8 +132,17 @@
       ozChapterAt: null,
       help: null,                 // null | 'asked' | 'waited'
       tacitusAt: null,
+      tacitusChapterAt: null,     // when the queue became the verb (§3)
+      queue: [],                  // jobs {id,kind,toyId,label,t}
+      queuePolicy: 'repair',      // repair | visitors | dig — direction (§3)
+      jobAcc: 0,
+      jobsDone: 0,
+      strataSummarized: 0,
+      symbolSeenAt: null,         // ◌ recurs when the chapter opens (§7)
+      glyphLabel: null,           // player's own guess {text,t}; never verified
+      glyphLabelHistory: [],      // prior labels, provenance kept
       guestbook: {
-        manifestedAt: null, noticedAt: null, decision: null,
+        manifestedAt: null, noticedAt: null, decision: null, decisionAt: null,
         entries: [], nextEntryAt: null, oddPlanted: false
       },
       notepad: [],                // pinned entries {entryId,author,text,t}
@@ -216,6 +229,123 @@
     return pick(state, pool);
   }
 
+  /* ---- the tacitus chapter: the queue is the verb (§3) ----------------
+   * oz originates, tacitus maintains. jobs file themselves from real
+   * state; tacitus works them idle, one per interval, tab open or not.
+   * the player's scarce resource stops being attention and becomes
+   * direction: the queue policy decides what "next" means. */
+  var POLICIES = {
+    repair:   ['repair', 'triage', 'dig', 'deploy'],
+    visitors: ['deploy', 'triage', 'repair', 'dig'],
+    dig:      ['dig', 'triage', 'repair', 'deploy']
+  };
+
+  function jobRank(state, job) {
+    var order = POLICIES[state.queuePolicy] || POLICIES.repair;
+    var i = order.indexOf(job.kind);
+    return i < 0 ? order.length : i;
+  }
+  function sortedQueue(state) {
+    return state.queue.slice().sort(function (a, b) {
+      return jobRank(state, a) - jobRank(state, b) || a.t - b.t || a.id - b.id;
+    });
+  }
+  function fileJob(state, kind, toy, label) {
+    var toyId = toy ? toy.id : null;
+    var exists = state.queue.some(function (j) { return j.kind === kind && j.toyId === toyId; });
+    if (exists || state.queue.length >= 12) return;
+    state.queue.push({ id: state.nextId++, kind: kind, toyId: toyId, label: label, t: Math.floor(state.t) });
+  }
+  function fileJobs(state) {
+    if (state.phase !== 'tacitus') return;
+    state.toys.forEach(function (toy) {
+      if (toy.health < TUNING.repairBelowHealth) {
+        fileJob(state, 'repair', toy, 'repair the ' + toy.name + ' (health ' + Math.round(toy.health) + ')');
+      }
+    });
+    var gb = state.guestbook;
+    if (gb.decision === 'kept' && gb.entries.length >= 5) {
+      fileJob(state, 'triage', null, 'triage guestbook spam stratum ' + (state.strataSummarized + 1));
+    }
+    if (gb.decision === 'removed') {
+      fileJob(state, 'dig', null, 'dig the logs where the guestbook was');
+    }
+    var healthy = state.toys.filter(function (t) { return t.health >= TUNING.repairBelowHealth; })
+      .sort(function (a, b) { return (a.draw || 0) - (b.draw || 0) || b.visits - a.visits; })[0];
+    if (healthy) fileJob(state, 'deploy', healthy, 'deploy + polish the ' + healthy.name);
+    // refresh repair labels so health shown is current, not filing-time
+    state.queue.forEach(function (j) {
+      if (j.kind !== 'repair') return;
+      var toy = state.toys.filter(function (t) { return t.id === j.toyId; })[0];
+      if (toy) j.label = 'repair the ' + toy.name + ' (health ' + Math.round(toy.health) + ')';
+    });
+    // drop repair jobs whose toy recovered on its own (patched, etc.)
+    state.queue = state.queue.filter(function (j) {
+      if (j.kind !== 'repair') return true;
+      var toy = state.toys.filter(function (t) { return t.id === j.toyId; })[0];
+      return toy && toy.health < TUNING.repairBelowHealth + TUNING.repairRestore;
+    });
+  }
+
+  function completeNextJob(state) {
+    fileJobs(state);
+    if (!state.queue.length) return null;
+    var job = sortedQueue(state)[0];
+    state.queue = state.queue.filter(function (j) { return j.id !== job.id; });
+    state.jobsDone++;
+    var toy = job.toyId !== null
+      ? state.toys.filter(function (t) { return t.id === job.toyId; })[0] : null;
+    if (job.kind === 'repair' && toy) {
+      toy.health = Math.min(100, toy.health + TUNING.repairRestore);
+      toy.debt = Math.max(0, toy.debt - 1);
+      log(state, 'tacitus repaired the ' + toy.name + ' (health ' + Math.round(toy.health) +
+        ', debt now ' + toy.debt + '). maintenance is a verb now.');
+    } else if (job.kind === 'deploy' && toy) {
+      toy.draw = (toy.draw || 0) + 1;
+      log(state, 'tacitus deployed the ' + toy.name + ' properly. its draw is +' + toy.draw +
+        '; visitors find it faster.');
+    } else if (job.kind === 'triage') {
+      state.strataSummarized++;
+      var bots = state.guestbook.entries.filter(function (e) { return e.kind === 'bot'; }).length;
+      log(state, 'tacitus summarized guestbook stratum ' + state.strataSummarized +
+        ' (' + bots + ' bots and counting). the genuine entries remain.');
+      var genuine = state.guestbook.entries.filter(function (e) { return e.kind === 'genuine'; });
+      if (genuine.length && rngNext(state) < 0.6) {
+        var g = pick(state, genuine);
+        notify(state, 'visitor', 'surfaced from the spam: ' + g.author + ' — "' + g.text + '"');
+      }
+    } else if (job.kind === 'dig') {
+      log(state, 'tacitus dug the logs where the guestbook was. ' +
+        pick(state, ['a 404 for /sign, again.', '◌ in a margin. nobody wrote it there.',
+          'the quiet has strata too.', 'an old deploy token, still warm.']));
+      if (rngNext(state) < 0.4) {
+        notify(state, 'lore', 'from the dig: someone asked for ' + pick(state, PATHS_404) +
+          ' before it existed. desire predates the page.');
+      }
+    }
+    fileJobs(state);
+    return job;
+  }
+
+  function openTacitusChapter(state, events) {
+    state.phase = 'tacitus';
+    state.tacitusChapterAt = state.t;
+    if (state.tacitusAt === null) state.tacitusAt = state.t;
+    if (state.help === 'asked') {
+      log(state, 'tacitus formalized the queue. he was already here; now the work has an order.');
+      notify(state, 'chapter', 'tacitus chapter: the queue is the verb now. you set direction; he works.');
+    } else {
+      log(state, 'the site invited tacitus in. nobody asked him; the guestbook decision was invitation enough.');
+      notify(state, 'chapter', 'tacitus chapter: the site summoned him. the queue is the verb now; you set direction.');
+    }
+    // first symbol bridge (§7): ◌ recurs, easy to forget, trace persists.
+    state.symbolSeenAt = state.t;
+    log(state, '◌ in the queue margins. tacitus did not put it there. or he did. he is not saying.');
+    notify(state, 'symbol', '◌ again. the notepad is awake now, if you want to guess what it means.');
+    fileJobs(state);
+    events.push('tacitus chapter opened; the queue is the verb');
+  }
+
   /* ---- the tick ------------------------------------------------------
    * advances the site dt game-seconds. returns event strings for the
    * return summary / ui toasts. absence is never punished: rates just
@@ -230,8 +360,10 @@
       var step = Math.min(1, target - state.t);
       state.t += step;
 
-      // visits: the blank site's clear idle output (§4)
-      state.visitAcc += step * (0.4 + state.toys.length * 0.12);
+      // visits: the blank site's clear idle output (§4). deployed toys
+      // draw more of them; tacitus's polish is visible in the counters.
+      var totalDraw = state.toys.reduce(function (s, t) { return s + (t.draw || 0); }, 0);
+      state.visitAcc += step * (0.4 + state.toys.length * 0.12 + totalDraw * 0.03);
       while (state.visitAcc >= 1) {
         state.visitAcc -= 1;
         state.visits.requests++;
@@ -246,7 +378,12 @@
           if (state.visits.stays <= 2) log(state, 'someone stayed on the blank page for a while');
         }
         if (state.toys.length) {
-          var toy = pick(state, state.toys);
+          var weight = state.toys.reduce(function (s, t) { return s + 1 + (t.draw || 0); }, 0);
+          var roll = rngNext(state) * weight, toy = state.toys[0];
+          for (var ti = 0; ti < state.toys.length; ti++) {
+            roll -= 1 + (state.toys[ti].draw || 0);
+            if (roll <= 0) { toy = state.toys[ti]; break; }
+          }
           toy.visits++;
         }
       }
@@ -317,6 +454,23 @@
         log(state, ambientLine(state));
       }
       accrueEntries(state, state.t);
+
+      // the tacitus chapter opens once the guestbook decision settles,
+      // on either path (§3, §5). same mechanics; who summoned whom is
+      // remembered in the copy, never priced.
+      if (state.phase === 'oz' && gb.decision && gb.decisionAt !== null &&
+          state.t >= gb.decisionAt + TUNING.tacitusChapterAfterDecisionSec) {
+        openTacitusChapter(state, events);
+      }
+      // tacitus works the queue idle — tab open or absence, same path.
+      if (state.phase === 'tacitus') {
+        fileJobs(state);
+        state.jobAcc = (state.jobAcc || 0) + step;
+        while (state.jobAcc >= TUNING.jobEverySec) {
+          state.jobAcc -= TUNING.jobEverySec;
+          if (!completeNextJob(state)) { state.jobAcc = 0; break; }
+        }
+      }
     }
     return events;
   }
@@ -339,7 +493,7 @@
     var name = siblings ? base + ' ' + (siblings + 1) : base;
     var toy = {
       id: state.nextId++, name: name, base: base, fromIdea: idea.title,
-      health: 100, visits: 0, debt: 1 + Math.floor(rngNext(state) * 3),
+      health: 100, visits: 0, draw: 0, debt: 1 + Math.floor(rngNext(state) * 3),
       t: Math.floor(state.t)
     };
     state.toys.push(toy);
@@ -367,6 +521,7 @@
     if (gb.noticedAt === null) return { ok: false, reason: 'no guestbook has been noticed.' };
     if (gb.decision) return { ok: false, reason: 'already decided: ' + gb.decision + '. the site remembers.' };
     gb.decision = keep ? 'kept' : 'removed';
+    gb.decisionAt = state.t;
     if (keep) {
       log(state, 'owner opted in. the guestbook stays. consent to be written on.');
     } else {
@@ -416,11 +571,50 @@
     return { ok: true };
   }
 
+  /* direction is the scarce resource now (§3): policy reorders what
+   * tacitus takes next. switchable anytime; the queue re-sorts live. */
+  function setQueuePolicy(state, policy) {
+    if (!POLICIES[policy]) return { ok: false, reason: 'unknown policy: ' + policy };
+    if (state.phase !== 'tacitus') return { ok: false, reason: 'no queue yet. tacitus has not formalized anything.' };
+    state.queuePolicy = policy;
+    log(state, 'direction set: ' + policy + ' first. tacitus re-sorted the queue without comment.');
+    return { ok: true };
+  }
+
+  /* the living notepad (§7): your label for ◌ is your theory, stored
+   * with provenance, never verified. the label does not dictate what
+   * the thing does. it does what it does. relabeling is free. */
+  function setGlyphLabel(state, text) {
+    var clean = (text || '').trim().slice(0, 80);
+    if (state.symbolSeenAt === null && state.phase !== 'tacitus') {
+      return { ok: false, reason: 'nothing to label yet. the notepad is still just a notepad.' };
+    }
+    if (state.glyphLabel) state.glyphLabelHistory.push(state.glyphLabel);
+    state.glyphLabel = clean ? { text: clean, t: Math.floor(state.t) } : null;
+    return { ok: true, label: state.glyphLabel };
+  }
+
   /* ---- persistence --------------------------------------------------- */
   function serialize(state) { return JSON.stringify(state); }
   function deserialize(json) {
     var s = JSON.parse(json);
     if (!s || s.version !== 1) throw new Error('unrecognized save version');
+    // migrate pre-tacitus-chapter saves: defaults, nothing invented.
+    // a decision made before decisionAt existed settles from load time,
+    // so the chapter opens shortly after return, not retroactively.
+    if (s.tacitusChapterAt === undefined) s.tacitusChapterAt = null;
+    if (!Array.isArray(s.queue)) s.queue = [];
+    if (!POLICIES[s.queuePolicy]) s.queuePolicy = 'repair';
+    if (typeof s.jobAcc !== 'number') s.jobAcc = 0;
+    if (typeof s.jobsDone !== 'number') s.jobsDone = 0;
+    if (typeof s.strataSummarized !== 'number') s.strataSummarized = 0;
+    if (s.symbolSeenAt === undefined) s.symbolSeenAt = null;
+    if (s.glyphLabel === undefined) s.glyphLabel = null;
+    if (!Array.isArray(s.glyphLabelHistory)) s.glyphLabelHistory = [];
+    if (s.guestbook && s.guestbook.decision && s.guestbook.decisionAt == null) {
+      s.guestbook.decisionAt = s.t;
+    }
+    (s.toys || []).forEach(function (toy) { if (typeof toy.draw !== 'number') toy.draw = 0; });
     return s;
   }
 
@@ -431,7 +625,7 @@
     var before = {
       requests: state.visits.requests, ideas: state.ideas.length,
       entries: state.guestbook.entries.length, broken: state.stats.broken,
-      noticed: state.guestbook.noticedAt !== null
+      noticed: state.guestbook.noticedAt !== null, jobsDone: state.jobsDone || 0
     };
     var events = tick(state, Math.min(awaySec, 7 * 24 * 3600));
     var lines = [];
@@ -443,6 +637,9 @@
     var dEntries = state.guestbook.entries.length - before.entries;
     if (dEntries > 0) lines.push(dEntries + ' new guestbook entries (mostly bots, probably)');
     if (state.stats.broken > before.broken) lines.push('something broke in front of a visitor');
+    var dJobs = (state.jobsDone || 0) - before.jobsDone;
+    if (dJobs > 0) lines.push('tacitus finished ' + dJobs + ' queued job' + (dJobs === 1 ? '' : 's') +
+      ' while you were gone (' + state.queuePolicy + ' first)');
     events.forEach(function (e) { lines.push(e); });
     return lines;
   }
@@ -472,6 +669,10 @@
       },
       excavated: state.stats.excavated,
       pinnedOdd: state.stats.pinnedOdd,
+      tacitus: {
+        policy: state.queuePolicy, jobsDone: state.jobsDone || 0,
+        glyphLabel: !!state.glyphLabel
+      },
       ideasWaiting: state.ideas.length,
       notepadPins: state.notepad.length
     };
@@ -600,6 +801,9 @@
     child.prestigeCount = state.prestigeCount + 1;
     child.child = design;
     child.notepad = state.notepad.slice(); // method carries over (§9)
+    child.glyphLabel = state.glyphLabel || null; // your theory carries too,
+    child.glyphLabelHistory = (state.glyphLabelHistory || []).slice(); // unverified as ever
+    if (child.glyphLabel) child.symbolSeenAt = 0; // the child inherits the question
     child.influence = design.influenceAward || 0;
     log(child, 'a child site woke blank and idle. it wants: ' + design.wants.join(', ') + '.');
     log(child, 'it refuses the ' + design.mechanicRefused + '. it will learn the ' + design.mechanicAdded + '.');
@@ -614,6 +818,8 @@
     makeThing: makeThing, askForHelp: askForHelp,
     decideGuestbook: decideGuestbook, signGuestbook: signGuestbook,
     searchEntries: searchEntries, pinEntry: pinEntry,
+    POLICIES: POLICIES, sortedQueue: sortedQueue,
+    setQueuePolicy: setQueuePolicy, setGlyphLabel: setGlyphLabel,
     maintenanceDebt: maintenanceDebt,
     serialize: serialize, deserialize: deserialize, applyAbsence: applyAbsence,
     runSummary: runSummary, validateDesign: validateDesign,
