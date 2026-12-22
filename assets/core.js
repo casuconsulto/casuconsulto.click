@@ -37,7 +37,9 @@
     repairBelowHealth: 60,        // toys under this file repair jobs
     repairRestore: 55,            // health a completed repair gives back
     logCap: 200,
-    pileCap: 60
+    pileCap: 60,
+    ideaCap: 60,                  // thought piles up, then oldest thoughts fade
+    entryCap: 1500                // guestbook strata kept; oldest bots compost
   };
 
   // idea and toy are one record: what oz makes is what the idea said.
@@ -143,7 +145,7 @@
       glyphLabelHistory: [],      // prior labels, provenance kept
       guestbook: {
         manifestedAt: null, noticedAt: null, decision: null, decisionAt: null,
-        entries: [], nextEntryAt: null, oddPlanted: false
+        entries: [], totalEntries: 0, nextEntryAt: null, oddPlanted: false
       },
       notepad: [],                // pinned entries {entryId,author,text,t}
       prestigeCount: 0,
@@ -151,7 +153,7 @@
       influence: 0,               // none on first prestige, by design
       stats: {
         made: 0, broken: 0, askedForHelp: false, excavated: 0,
-        pinnedOdd: false, removedGuestbook: false, signedOwn: 0
+        pinnedOdd: false, removedGuestbook: false, signedOwn: 0, ideasArrived: 0
       }
     };
   }
@@ -179,6 +181,29 @@
    * pile is older and spammier. strata: early bots are crude, later
    * bots have learned the glyph. archaeology rewards reading strata.
    */
+  /* absence is never punished, but it is also not infinite storage:
+   * a nine-day absence once returned 33,598 ideas and 67,152 guestbook
+   * entries (cloud browser, dec 21). totals keep counting; the kept
+   * strata are capped, oldest bots compost first, genuine/odd/pinned
+   * entries are the last to go. */
+  function pruneEntries(state) {
+    var gb = state.guestbook;
+    if (gb.entries.length <= TUNING.entryCap) return;
+    var pinned = {};
+    (state.notepad || []).forEach(function (p) { pinned[p.entryId] = true; });
+    var excess = gb.entries.length - TUNING.entryCap;
+    gb.entries = gb.entries.filter(function (e) {
+      if (excess > 0 && e.kind === 'bot' && !pinned[e.id]) { excess--; return false; }
+      return true;
+    });
+    if (excess > 0) {
+      gb.entries = gb.entries.filter(function (e) {
+        if (excess > 0 && e.kind !== 'odd' && !pinned[e.id]) { excess--; return false; }
+        return true;
+      });
+    }
+  }
+
   function accrueEntries(state, untilT) {
     var gb = state.guestbook;
     if (gb.manifestedAt === null || gb.decision === 'removed') return;
@@ -195,8 +220,10 @@
         if (age > 90 && rngNext(state) < 0.35) text = '◌ ' + text; // later stratum
         gb.entries.push({ id: state.nextId++, t: Math.floor(at), author: 'bot_' + Math.floor(rngNext(state) * 900 + 100), text: text, kind: 'bot' });
       }
+      gb.totalEntries = (gb.totalEntries || 0) + 1;
       gb.nextEntryAt = at + TUNING.botEverySec * (0.5 + rngNext(state));
     }
+    pruneEntries(state);
     if (!gb.oddPlanted && untilT >= gb.manifestedAt + 30) {
       gb.oddPlanted = true;
       gb.entries.push({
@@ -404,6 +431,8 @@
         while (state.ideaAcc >= TUNING.ideaEverySec) {
           state.ideaAcc -= TUNING.ideaEverySec;
           var ideaDef = pick(state, IDEAS);
+          state.stats.ideasArrived = (state.stats.ideasArrived || 0) + 1;
+          if (state.ideas.length >= TUNING.ideaCap) continue; // pile is full; thought fades
           var pileId = notify(state, 'idea', 'idea: ' + ideaDef.title);
           state.ideas.push({ id: state.nextId++, title: ideaDef.title, toy: ideaDef.toy, t: Math.floor(state.t), pileId: pileId });
         }
@@ -542,6 +571,7 @@
     };
     gb.entries.push(entry);
     state.stats.signedOwn++;
+    gb.totalEntries = (gb.totalEntries || 0) + 1;
     return { ok: true, entry: entry };
   }
 
@@ -615,6 +645,15 @@
       s.guestbook.decisionAt = s.t;
     }
     (s.toys || []).forEach(function (toy) { if (typeof toy.draw !== 'number') toy.draw = 0; });
+    // compost bloated pre-cap saves on load; totals survive as counts.
+    if (Array.isArray(s.ideas) && s.ideas.length > TUNING.ideaCap) {
+      s.stats.ideasArrived = Math.max(s.stats.ideasArrived || 0, s.ideas.length);
+      s.ideas = s.ideas.slice(-TUNING.ideaCap);
+    }
+    if (s.guestbook && Array.isArray(s.guestbook.entries)) {
+      s.guestbook.totalEntries = Math.max(s.guestbook.totalEntries || 0, s.guestbook.entries.length);
+      pruneEntries(s);
+    }
     return s;
   }
 
@@ -623,8 +662,8 @@
    * waiting, one new thing if there is one. */
   function applyAbsence(state, awaySec) {
     var before = {
-      requests: state.visits.requests, ideas: state.ideas.length,
-      entries: state.guestbook.entries.length, broken: state.stats.broken,
+      requests: state.visits.requests, ideas: state.stats.ideasArrived || 0,
+      entries: state.guestbook.totalEntries || 0, broken: state.stats.broken,
       noticed: state.guestbook.noticedAt !== null, jobsDone: state.jobsDone || 0
     };
     var events = tick(state, Math.min(awaySec, 7 * 24 * 3600));
@@ -632,9 +671,10 @@
     if (awaySec >= 60) lines.push('while you were gone (' + Math.round(awaySec / 60) + ' min):');
     var dReq = state.visits.requests - before.requests;
     if (dReq) lines.push(dReq + ' requests, ' + state.visits.notFound + ' of them 404s so far');
-    var dIdeas = state.ideas.length - before.ideas;
-    if (dIdeas > 0) lines.push(dIdeas + ' new ideas in the pile');
-    var dEntries = state.guestbook.entries.length - before.entries;
+    var dIdeas = (state.stats.ideasArrived || 0) - before.ideas;
+    if (dIdeas > 0) lines.push(dIdeas + ' ideas arrived' +
+      (state.ideas.length >= TUNING.ideaCap ? ' (the pile holds the latest ' + TUNING.ideaCap + ')' : ' in the pile'));
+    var dEntries = (state.guestbook.totalEntries || 0) - before.entries;
     if (dEntries > 0) lines.push(dEntries + ' new guestbook entries (mostly bots, probably)');
     if (state.stats.broken > before.broken) lines.push('something broke in front of a visitor');
     var dJobs = (state.jobsDone || 0) - before.jobsDone;

@@ -338,5 +338,29 @@ test('prestige carries label + pins, resets queue and chapter', () => {
   assert.strictEqual(r.state.notepad.length, s.notepad.length, 'pins carry');
 });
 
+test('long absence caps kept ideas/entries, totals keep counting', () => {
+  const s = toGuestbookNoticed(fresh());
+  const lines = core.applyAbsence(s, 2 * 24 * 3600);
+  assert.ok(s.ideas.length <= core.TUNING.ideaCap, 'ideas capped');
+  assert.ok(s.guestbook.entries.length <= core.TUNING.entryCap, 'entries capped');
+  assert.ok(s.stats.ideasArrived > core.TUNING.ideaCap, 'idea total kept counting');
+  assert.ok(s.guestbook.totalEntries > core.TUNING.entryCap, 'entry total kept counting');
+  assert.ok(lines.some(l => /ideas arrived/.test(l)), 'summary reports arrivals');
+  const odd = s.guestbook.entries.find(e => e.kind === 'odd');
+  assert.ok(odd, 'odd entry survives composting');
+});
+
+test('bloated pre-cap save composts on load', () => {
+  const s = toGuestbookNoticed(fresh());
+  for (let i = 0; i < 5000; i++) {
+    s.guestbook.entries.push({ id: s.nextId++, t: i, author: 'bot_x', text: 'spam', kind: 'bot' });
+    s.ideas.push({ id: s.nextId++, title: 'x', toy: 'x', t: i, pileId: 0 });
+  }
+  const back = core.deserialize(core.serialize(s));
+  assert.ok(back.ideas.length <= core.TUNING.ideaCap);
+  assert.ok(back.guestbook.entries.length <= core.TUNING.entryCap);
+  assert.ok(back.guestbook.totalEntries >= 5000, 'total remembers the flood');
+});
+
 console.log(`\n${passed} passed, ${failed} failed`);
 process.exit(failed ? 1 : 0);
