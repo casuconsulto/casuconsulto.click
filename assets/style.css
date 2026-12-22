@@ -50,7 +50,10 @@ button:active { background: var(--surface-2); }
 button:disabled { opacity: 0.45; }
 input[type="search"], input[type="text"] { flex: 1 1 10rem; min-width: 0; }
 textarea { width: 100%; }
-#gb-sign { display: flex; flex-wrap: wrap; gap: 0.6rem; margin-top: 0.8rem; }
+#gb-sign, #glyph-label-form { display: flex; flex-wrap: wrap; gap: 0.6rem; margin-top: 0.8rem; }
+#policy-row button { flex: 1 1 8rem; }
+#policy-row button[aria-pressed="true"] { border-color: var(--green); color: var(--green); }
+#tacitus-intro, #queue-line, #glyph-label-line { color: var(--muted); }
 #attention-wrap { display: flex; align-items: center; gap: 0.6rem; }
 #attention-bar { flex: 1; height: 0.8rem; border: 1px solid var(--line-strong); border-radius: 0.3rem; overflow: hidden; }
 #attention-fill { height: 100%; background: var(--green); transition: width 0.4s linear; }

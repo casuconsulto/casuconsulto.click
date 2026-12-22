@@ -238,9 +238,30 @@ l.href="/assets/fonts/"+f;document.head.appendChild(l);});})();
     </div>
   </section>
 
+  <section id="tacitus-panel" hidden>
+    <h2>tacitus</h2>
+    <p id="tacitus-intro"></p>
+    <div class="row" id="policy-row" role="group" aria-label="queue policy: what tacitus does first">
+      <button type="button" data-policy="repair">repair first</button>
+      <button type="button" data-policy="visitors">visitors first</button>
+      <button type="button" data-policy="dig">dig first</button>
+    </div>
+    <p id="queue-line"></p>
+    <ul id="queue"></ul>
+  </section>
+
   <section id="notepad-panel" hidden>
     <h2>notepad</h2>
     <ul id="notepad"></ul>
+    <div id="glyph-label-wrap" hidden>
+      <p id="glyph-label-line"></p>
+      <form id="glyph-label-form">
+        <input id="glyph-label-input" type="text" maxlength="80"
+               placeholder="your label for ◌ (a guess; nothing confirms it)"
+               aria-label="your label for the glyph">
+        <button type="submit">write it down</button>
+      </form>
+    </div>
   </section>
 
   <section id="pile-panel">

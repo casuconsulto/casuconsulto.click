@@ -50,6 +50,7 @@
     var gb = state.guestbook;
     $('status-line').textContent =
       state.phase === 'blank' ? 'a blank site, idling. nobody has hands yet.' :
+      state.phase === 'tacitus' ? 'tacitus works the queue. direction is yours; hands are his.' :
       gb.noticedAt !== null && !gb.decision ? 'something manifested. it wants a decision.' :
       state.help === 'asked' ? 'tacitus is here, mediating. logs are summarized.' :
       'oz is making things. the site is watching.';
@@ -76,12 +77,13 @@
         : 'no ideas right now. they arrive like thoughts.';
       $('make-thing').disabled = !state.ideas.length ||
         state.attention < core.TUNING.makeThingAttentionCost;
-      $('ask-help').hidden = state.help === 'asked';
+      $('ask-help').hidden = state.help === 'asked' || state.phase === 'tacitus';
       $('toys').innerHTML = state.toys.map(function (toy) {
         var broken = toy.health <= 0;
         return '<li class="' + (broken ? 'toy-broken' : '') + '">' + esc(toy.name) +
           ' — health ' + Math.ceil(toy.health) + ', visits ' + toy.visits +
-          ', debt ' + toy.debt + (broken ? ' — broken, still visited' : '') + '</li>';
+          ', debt ' + toy.debt + (toy.draw ? ', draw +' + toy.draw : '') +
+          (broken ? ' — broken, still visited' : '') + '</li>';
       }).join('');
     }
 
@@ -106,10 +108,46 @@
       $('gb-sign').hidden = gb.decision !== 'kept';
     }
 
-    $('notepad-panel').hidden = !state.notepad.length;
+    /* tacitus chapter: queue + direction. job kinds are text, policy
+     * state is text — nothing here is carried by color alone. */
+    $('tacitus-panel').hidden = state.phase !== 'tacitus';
+    if (state.phase === 'tacitus') {
+      $('tacitus-intro').textContent = state.help === 'asked'
+        ? 'he was already mediating. now the work has an order, and the order is yours to set.'
+        : 'the site invited him in. he brought a queue. the order is yours to set.';
+      var buttons = $('policy-row').querySelectorAll('button[data-policy]');
+      for (var bi = 0; bi < buttons.length; bi++) {
+        var active = buttons[bi].getAttribute('data-policy') === state.queuePolicy;
+        buttons[bi].setAttribute('aria-pressed', active ? 'true' : 'false');
+        buttons[bi].textContent = buttons[bi].getAttribute('data-policy') + ' first' +
+          (active ? ' ● active' : ' ○');
+      }
+      var ordered = core.sortedQueue(state);
+      $('queue-line').textContent = 'jobs done: ' + state.jobsDone +
+        ' · in queue: ' + ordered.length +
+        ' · tacitus takes the next one about every ' + core.TUNING.jobEverySec + 's, here or away.';
+      $('queue').innerHTML = ordered.map(function (j, i) {
+        return '<li>' + (i === 0 ? '▶ next — ' : '') + '[' + esc(j.kind) + '] ' + esc(j.label) + '</li>';
+      }).join('') || '<li>the queue is empty. tacitus is idling, which for him is a kind of working.</li>';
+    }
+
+    /* living notepad: pins, plus your unverified label for ◌ once the
+     * symbol has recurred. the game confirms nothing. */
+    var labelAwake = state.phase === 'tacitus' || state.symbolSeenAt !== null || !!state.glyphLabel;
+    $('notepad-panel').hidden = !state.notepad.length && !labelAwake;
     $('notepad').innerHTML = state.notepad.map(function (p) {
       return '<li><span class="entry-meta">' + esc(p.author) + '</span> ' + esc(p.text) + '</li>';
-    }).join('');
+    }).join('') || (labelAwake ? '<li>nothing pinned yet. the notepad is awake anyway.</li>' : '');
+    $('glyph-label-wrap').hidden = !labelAwake;
+    if (labelAwake) {
+      $('glyph-label-line').textContent = state.glyphLabel
+        ? 'your label for ◌: "' + state.glyphLabel.text + '" (written at ' +
+          fmtTime(state.glyphLabel.t) + '; unverified — the label does not dictate what it does)'
+        : '◌ keeps showing up. write what you think it means. nothing will confirm it.';
+      if (document.activeElement !== $('glyph-label-input')) {
+        $('glyph-label-input').value = state.glyphLabel ? state.glyphLabel.text : '';
+      }
+    }
 
     $('pile').innerHTML = state.pile.slice(-12).reverse().map(function (p) {
       return '<li><span class="entry-meta">' + fmtTime(p.t) + '</span> ' + esc(p.text) + '</li>';
@@ -138,6 +176,14 @@
   $('gb-entries').addEventListener('click', function (ev) {
     var id = ev.target.getAttribute && ev.target.getAttribute('data-pin');
     if (id) act(core.pinEntry(state, parseInt(id, 10)), 'action-msg');
+  });
+  $('policy-row').addEventListener('click', function (ev) {
+    var policy = ev.target.getAttribute && ev.target.getAttribute('data-policy');
+    if (policy) act(core.setQueuePolicy(state, policy), 'action-msg');
+  });
+  $('glyph-label-form').addEventListener('submit', function (ev) {
+    ev.preventDefault();
+    act(core.setGlyphLabel(state, $('glyph-label-input').value), 'action-msg');
   });
   $('gb-sign').addEventListener('submit', function (ev) {
     ev.preventDefault();
