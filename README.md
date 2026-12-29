@@ -91,3 +91,10 @@ pacing is on a test timescale, so a player can reach the guestbook and
 prestige in one sitting and judge the shape; final pacing is an open
 question, along with a few deliberately unresolved in-fiction
 elements. background notes are in [docs/history.md](docs/history.md).
+
+## glossary
+
+| term | meaning |
+|---|---|
+| casuconsulto | the org that owns these projects (and its domain) |
+| preview | the pre-production deployment used to check changes |
